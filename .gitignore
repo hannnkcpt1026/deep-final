@@ -1,0 +1,17 @@
+# 資料
+data/
+*.csv
+!split.csv
+!pred_test_CANN_raw_seed1.csv
+!pred_test_FFNN_raw_seed1.csv
+!pred_test_GLM_raw.csv
+*.md
+!README.md
+# 模型權重與輸出
+*.pt
+*.png
+
+# Python / VS Code 暫存
+__pycache__/
+.ipynb_checkpoints/
+.vscode/
