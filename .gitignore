@@ -15,3 +15,4 @@ data/
 __pycache__/
 .ipynb_checkpoints/
 .vscode/
+python_practice*.py
