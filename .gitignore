@@ -1,6 +1,7 @@
 # 資料
 data/
 *.csv
+!freMTPL2freq.csv
 !split.csv
 !pred_test_CANN_raw_seed1.csv
 !pred_test_FFNN_raw_seed1.csv
