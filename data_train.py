@@ -22,7 +22,7 @@ df['ClaimNb'] = df['ClaimNb'].clip(upper=4)
 df['Exposure'] = df['Exposure'].clip(upper=1.0)
 df['LogDensity'] = np.log(df['Density'])
 
-NUM = ['VehPower','VehAge','DrivAge','BonusMalus']
+NUM = ['VehPower','VehAge','DrivAge','BonusMalus','LogDensity']
 CAT = ['VehBrand','VehGas','Area','Region']
 
 #切分
@@ -61,7 +61,7 @@ pre = ColumnTransformer([
     ('cat',OneHotEncoder(drop = 'first',handle_unknown='ignore'),CAT)
 ])
 Xtr = pre.fit_transform(tr)
-Xva,Xte = pre.fit_transform(va),pre.fit_transform(te)
+Xva,Xte = pre.transform(va),pre.transform(te)
 
 glm = PoissonRegressor(alpha = 0.0,max_iter=1000,solver='newton-cholesky')
 
@@ -239,7 +239,7 @@ for tag,pred in [('FFNN_raw_seed1',ffnn_predict),('CANN_raw_seed1',cann_predict)
     pd.DataFrame({'IDpol':te.IDpol.values,
                   'ClaimNb':te.ClaimNb.values,
                   'Exposure':te.Exposure.values,
-                  'nu_hat':pred(Xte_np,te),
+                  'mu_hat':pred(Xte_np,te),
                   'model':tag}).to_csv(f'pred_test_{tag}.csv',index = False)
 # %%
 import matplotlib.pyplot as plt
@@ -261,5 +261,70 @@ ax.set_title("Learning curves (Raw features, seed 1)")
 ax.legend(loc='upper right')
 plt.tight_layout()
 plt.savefig("learning_curve_raw_seed1.png", dpi=200)
+plt.show()
+# %%彙整
+def glm_res(X,d):
+    mu = glm.predict(X)*d.Exposure.values
+    return poisson_dev(d.ClaimNb,mu) ,d.ClaimNb.sum()/mu.sum()
+
+
+glm_r = {name:glm_res(X,d) for name,X,d in [('train',Xtr,tr),('val',Xva,va),('test',Xte,te)]}
+
+rows = []
+for model,r in [('GLM-raw',glm_r),('FFNN-Raw',ffnn_res),('CANN-Raw',cann_res)]:
+    rows.append({
+            'model':model,
+            'train_deviance':r['train'][0],
+            'val_deviance':r['val'][0],
+            'test_deviance': r['test'][0],
+            'test_AE': r['test'][1]
+    })
+
+results = pd.DataFrame(rows)
+results.to_csv('raw_model_comparison.csv',index = False)
+print(results)
+# %%
+mu = glm.predict(Xtr) * tr.Exposure.values
+print((mu == 0).sum(), mu.min(), mu.max())
+print(np.abs(glm.coef_).max())
+# %%驗證真實資料是非線性
+# #分組drive age
+# g = tr.groupby('DrivAge')[['ClaimNb','Exposure']].sum()
+# #算頻率
+# g['freq'] = g['ClaimNb']/g['Exposure']
+# plt.plot(g.index,g['freq'],'o')
+# plt.show()
+
+def group_key(d,col):
+    if col =="DrivAge" : return d[col].clip(18,90)
+    if col =="BonusMalus": return d[col].clip(50,150)//5*5
+    if col =="VehAge":return d[col].clip(0,20)
+    if col =="VehPower":return d[col].clip(4,15)
+    if col =="Density":return np.exp(np.log(d[col]).round(0))
+
+
+cols = ["DrivAge", "BonusMalus", "VehAge", "VehPower", "Density"]
+
+d = tr.copy()
+d['mu_glm'] = np.exp(glm_eta(Xtr_np))*d['Exposure']
+
+fig,axes = plt.subplots(2,3,figsize=(14,8))
+
+for ax,col in zip(axes.flat,cols):
+    g = d.groupby(group_key(d,col))[['ClaimNb','Exposure','mu_glm']].sum()
+    g = g[g['Exposure']>=200]
+    
+    g['freq_obs'] = g['ClaimNb']/g['Exposure']
+    g['freq_glm'] = g['mu_glm']/g['Exposure']
+    ax.plot(g.index,g['freq_obs'],'o',label = 'Observed')
+    ax.plot(g.index,g['freq_glm'],'-',label = 'Raw GLM')
+    ax.set_ylabel('ClaimNb frequency')
+    if col =='Density':
+        ax.set_xscale('log')
+    ax.set_title(col)
+axes.flat[0].legend()    
+axes.flat[-1].axis('off')
+plt.tight_layout()
+plt.savefig('oneway_observed_vs_glm.png', dpi=200)
 plt.show()
 # %%

@@ -12,9 +12,12 @@ data/
 # 模型權重與輸出
 *.pt
 *.png
+!learning_curve_raw_seed1.png
+!oneway_observed_vs_glm.png
 
 # Python / VS Code 暫存
 __pycache__/
 .ipynb_checkpoints/
 .vscode/
 python_practice*.py
+data_train_0.py
