@@ -17,16 +17,51 @@ from sklearn.linear_model import PoissonRegressor
 from sklearn.metrics import mean_poisson_deviance
 SEED = 2026
 #資料處理
+#df['IDpol'] = df['IDpol'].astype(int)#將保單 ID 轉成整數
+#df['ClaimNb'] = df['ClaimNb'].clip(upper=4)#將超過 4 次的理賠次數改成 4 次
+#df['Exposure'] = df['Exposure'].clip(upper=1.0)#將大於 1 年的 Exposure 改為 1
+#df['LogDensity'] = np.log(df['Density'])#對人口密度取自然對數
+
+# %%
 df['IDpol'] = df['IDpol'].astype(int)
+
+# 檢查資料
+print("Exposure <= 0:", (df['Exposure'] <= 0).sum())
+print("Exposure > 1:", (df['Exposure'] > 1).sum())
+print("ClaimNb > 4:", (df['ClaimNb'] > 4).sum())
+print("Density <= 0:", (df['Density'] <= 0).sum())
+
+# 移除無法使用的資料
+df = df[
+    (df['Exposure'] > 0) &
+    (df['Density'] > 0)
+].copy()
+
+# 沿用目前的資料清理設定
 df['ClaimNb'] = df['ClaimNb'].clip(upper=4)
 df['Exposure'] = df['Exposure'].clip(upper=1.0)
+
 df['LogDensity'] = np.log(df['Density'])
 
-NUM = ['VehPower','VehAge','DrivAge','BonusMalus','LogDensity']
-CAT = ['VehBrand','VehGas','Area','Region']
+#NUM = ['VehPower','VehAge','DrivAge','BonusMalus']
+#CAT = ['VehBrand','VehGas','Area','Region']
+NUM = [
+    'VehPower',
+    'VehAge',
+    'DrivAge',
+    'BonusMalus',
+    'LogDensity'
+]
+
+CAT = [
+    'VehBrand',
+    'VehGas',
+    'Area',
+    'Region'
+]
 
 #切分
-strat = (df['ClaimNb']>0).astype(int)
+strat = (df['ClaimNb']>0).astype(int)#把保單分成兩類(「沒有發生理賠」與「至少發生一次理賠」)
 
 #訓練集
 idx_train , idx_tmp = train_test_split(df.index,test_size = 0.30,random_state = SEED,stratify = strat)
