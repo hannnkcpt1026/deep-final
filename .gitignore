@@ -6,7 +6,7 @@ data/
 !pred_test_CANN_raw_seed1.csv
 !pred_test_FFNN_raw_seed1.csv
 !pred_test_GLM_raw.csv
-!data_processed.csv
+!data_processed_1.csv
 *.md
 !README.md
 # 模型權重與輸出

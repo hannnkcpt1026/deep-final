@@ -79,7 +79,7 @@ split.loc[idx_test] = 'test'
 #加入df
 df['split'] = split
 df[['IDpol','split']].to_csv('split.csv',index = False)
-df.to_csv('data_processed.csv',index = False)
+df.to_csv('data_processed_1.csv',index = False)
 print(df['split'].value_counts())
 print(df.head())
 
