@@ -1,0 +1,10 @@
+# Python 3.11+ (tested with 3.13)
+numpy>=2.0
+pandas>=2.2
+scipy>=1.13
+scikit-learn>=1.5
+pyreadr>=0.5
+jax[cpu]>=0.4.30
+optax>=0.2.3
+matplotlib>=3.8
+# R >= 4.3 with package mgcv (tested with R 4.3.3, mgcv 1.9.1)
