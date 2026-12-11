@@ -1,22 +1,31 @@
-# Step 13. Severity GLM-Raw, GAM, GLM-Binned predictions for every policy.
-# Outputs: sev_pred_allpolicies.csv
-suppressMessages(library(mgcv))
-nums <- c("VehPower","VehAge","DrivAge","BonusMalus","LogDensity"); cats <- c("VehBrand","VehGas","Area","Region"); bins <- paste0(nums,"_bin")
-fr <- read.csv("freq_sevbins.csv"); sv <- read.csv("sev_binned.csv")
-for(c in cats){ fr[[c]] <- factor(fr[[c]]); sv[[c]] <- factor(as.character(sv[[c]]), levels=levels(fr[[c]])) }
-for(b in bins){ sv[[b]] <- factor(sv[[b]]); fr[[b]] <- factor(fr[[b]], levels=levels(sv[[b]])) }
-str <- sv[sv$split=="train",]
-for(b in bins){ rs <- names(which.max(table(str[[b]]))); sv[[b]] <- relevel(sv[[b]], rs); str[[b]] <- relevel(str[[b]], rs); fr[[b]] <- relevel(fr[[b]], rs) }
-fml_raw <- as.formula(paste("~", paste(c(nums,cats), collapse="+")))
-fml_gam <- as.formula(paste("~", paste(c(sprintf("s(%s,k=%d)", nums, c(9,10,10,10,10)), cats), collapse="+")))
-fml_bin <- as.formula(paste("~", paste(c(bins,cats), collapse="+")))
-st <- function(f) c(log(weighted.mean(str$Y,str$Nsev)), rep(0, ncol(model.matrix(f,str))-1))
-glm_s <- glm(update(fml_raw, Y ~ .), family=Gamma(link="log"), weights=Nsev, data=str, start=st(fml_raw), control=glm.control(maxit=100))
-gam_s <- bam(update(fml_gam, Y ~ .), family=Gamma(link="log"), weights=Nsev, data=str, method="fREML", discrete=TRUE, nthreads=2)
-gs <- glm(update(fml_bin, Y ~ .), family=Gamma(link="log"), weights=Nsev, data=str, start=st(fml_bin), control=glm.control(maxit=100))
-# consistency with earlier predictions on sev policies
-old <- read.csv("sev_pred_classical1.csv"); old2 <- read.csv("sev_pred_classical2.csv")
-cat("max diff raw", max(abs(predict(glm_s,newdata=sv,type="response")-old$mu_glm_raw)), " gam", max(abs(predict(gam_s,newdata=sv,type="response")-old$mu_gam)),
-    " bin", max(abs(predict(gs,newdata=sv,type="response")-old2$mu_glm_bin)), "\n")
-out <- data.frame(IDpol=fr$IDpol, sev_glm_raw=predict(glm_s,newdata=fr,type="response"), sev_gam=predict(gam_s,newdata=fr,type="response"), sev_glm_bin=predict(gs,newdata=fr,type="response"))
-write.csv(out, "sev_pred_allpolicies.csv", row.names=FALSE); cat("rows", nrow(out), "NA", sum(is.na(out)), "\n")
+# Shared helpers: variable lists, design matrices, deviance and A/E metrics, seed list.
+import os, pandas as pd, numpy as np
+# Seeds used for every neural network (override with env var SEEDS=1,2,3)
+SEEDS=[int(x) for x in os.environ.get('SEEDS','1,2,3,4,5,6,7,8,9,10').split(',')]
+NUMS=['VehPower','VehAge','DrivAge','BonusMalus','LogDensity']; CATS=['VehBrand','VehGas','Area','Region']
+def load(part):
+    if part=='freq':
+        d=pd.read_csv('freq_binned.csv')
+        d=d.merge(pd.read_csv('freq_pred_classical1.csv')[['IDpol','mu_glm_raw','mu_gam']],on='IDpol').merge(pd.read_csv('freq_pred_classical2.csv'),on='IDpol')
+    else:
+        d=pd.read_csv('sev_binned.csv')
+        d=d.merge(pd.read_csv('sev_pred_classical1.csv')[['IDpol','mu_glm_raw','mu_gam']],on='IDpol').merge(pd.read_csv('sev_pred_classical2.csv'),on='IDpol')
+    return d
+def design(d,feat):
+    tr=d.split=='train'; cols=[]
+    if feat=='raw':
+        for v in NUMS:
+            m,s=d.loc[tr,v].mean(),d.loc[tr,v].std(); cols.append(((d[v]-m)/s).values[:,None])
+    else:
+        for v in NUMS: cols.append(pd.get_dummies(d[v+'_bin'].astype('category')).values.astype(float))
+    for c in CATS: cols.append(pd.get_dummies(d[c].astype('category')).values.astype(float))
+    return np.hstack(cols).astype(np.float32)
+def pois_dev(N,mu):
+    N=np.asarray(N,float); mu=np.asarray(mu,float)
+    t=np.where(N>0,N*np.log(np.where(N>0,N,1)/mu),0.0)
+    return float(2*np.mean(t-(N-mu)))
+def gamma_dev(Y,mu,w):
+    Y=np.asarray(Y,float); mu=np.asarray(mu,float); w=np.asarray(w,float)
+    return float(2*np.mean(w*((Y-mu)/mu-np.log(Y/mu))))
+def ae_freq(N,mu): return float(np.sum(N)/np.sum(mu))
+def ae_sev(Y,mu,w): return float(np.sum(w*Y)/np.sum(w*mu))

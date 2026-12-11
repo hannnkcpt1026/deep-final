@@ -1,37 +1,37 @@
-# Step 4. Optimal depth-3 tree (<=8 contiguous bins) for each GAM term, weighted by policy counts,
-# found exactly by dynamic programming under the evtree criterion n*log(MSE)+4*alpha*(m+1)*log(n), alpha=1.
-# Inputs: gam_terms.csv  Outputs: bins.json
-import pandas as pd, numpy as np, json
-T=pd.read_csv('gam_terms.csv')
-def seg_dp(x,w,f,K=8):
-    o=np.argsort(x); x,w,f=x[o],w[o],f[o]; m=len(x)
-    W=np.concatenate([[0],np.cumsum(w)]); S=np.concatenate([[0],np.cumsum(w*f)]); Q=np.concatenate([[0],np.cumsum(w*f*f)])
-    def cost(i,j):  # segment [i,j) arrays allowed
-        ww=W[j]-W[i]; ss=S[j]-S[i]; qq=Q[j]-Q[i]
-        return qq-np.where(ww>0,ss*ss/np.maximum(ww,1e-300),0)
-    INF=1e300; D=np.full((K+1,m+1),INF); B=np.zeros((K+1,m+1),int); D[0,0]=0
-    for k in range(1,K+1):
-        for j in range(k,m+1):
-            i=np.arange(k-1,j); c=D[k-1,i]+cost(i,j); a=np.argmin(c); D[k,j]=c[a]; B[k,j]=i[a]
-    n=W[-1]; best=None; res={}
-    for k in range(1,min(K,m)+1):
-        mse=D[k,m]/n; crit=n*np.log(max(mse,1e-300))+4*1*(k+1)*np.log(n)
-        res[k]=crit
-        if best is None or crit<res[best]: best=k
-    # backtrack
-    j=m; k=best; ends=[]
-    while k>0: ends.append(j); j=B[k,j]; k-=1
-    ends=sorted(ends); starts=[0]+ends[:-1]
-    uppers=[float(x[e-1]) for e in ends]; lowers=[float(x[s]) for s in starts]
-    means=[float((S[e]-S[s])/(W[e]-W[s])) for s,e in zip(starts,ends)]
-    wts=[float(W[e]-W[s]) for s,e in zip(starts,ends)]
-    tot=Q[m]-S[m]**2/W[m]
-    return dict(k=best,lowers=lowers,uppers=uppers,means=means,weights=wts,r2=float(1-D[best,m]/tot))
-out={}
+# Step 9. Mean/SD over seeds and paired Raw-vs-Binned comparisons.
+# Outputs: summary.json
+import json, numpy as np, pandas as pd
+from scipy import stats
+R=pd.DataFrame([json.loads(l) for l in open('runs.jsonl')])
+C=json.load(open('classical_metrics.json'))
+summ={}
 for part in ['freq','sev']:
-    out[part]={}
-    for v in ['VehPower','VehAge','DrivAge','BonusMalus','LogDensity']:
-        d=T[(T.part==part)&(T['var']==v)]
-        out[part][v]=seg_dp(d.x.values.astype(float),d.w.values.astype(float),d.f.values.astype(float))
-        r=out[part][v]; print(part,v,'k=',r['k'],'R2=%.4f'%r['r2'],'uppers',[round(u,2) for u in r['uppers']])
-json.dump(out,open('bins.json','w'),indent=1)
+    summ[part]={}
+    for k,v in C[part].items(): summ[part][k]=dict(test_dev=v['test_dev'],test_ae=v['test_ae'],sd=0.0)
+    for model in ['ffnn','cann']:
+        for feat in ['raw','bin']:
+            r=R[(R.part==part)&(R.model==model)&(R.feat==feat)].sort_values('seed')
+            name=f"{model.upper()}-{'Raw' if feat=='raw' else 'Binned'}"
+            summ[part][name]=dict(test_dev=r.test_dev.mean(),sd=r.test_dev.std(ddof=1),min=r.test_dev.min(),max=r.test_dev.max(),
+                test_ae=r.test_ae.mean(),ae_sd=r.test_ae.std(ddof=1),ae_min=r.test_ae.min(),ae_max=r.test_ae.max(),
+                best_ep_mean=r.best_epoch.mean(),best_ep_min=int(r.best_epoch.min()),best_ep_max=int(r.best_epoch.max()),
+                ep_run_max=int(r.epochs_run.max()),n=len(r),devs=r.test_dev.tolist(),aes=r.test_ae.tolist())
+    # paired raw vs binned
+    summ[part]['paired']={}
+    for model in ['ffnn','cann']:
+        a=R[(R.part==part)&(R.model==model)&(R.feat=='raw')].sort_values('seed').test_dev.values
+        b=R[(R.part==part)&(R.model==model)&(R.feat=='bin')].sort_values('seed').test_dev.values
+        dlt=b-a; t=stats.ttest_rel(b,a)
+        summ[part]['paired'][model]=dict(mean_diff=dlt.mean(),sd_diff=dlt.std(ddof=1),n_bin_worse=int((dlt>0).sum()),p=float(t.pvalue),rel=float(dlt.mean()/a.mean()))
+    # cann raw vs ffnn raw
+    a=R[(R.part==part)&(R.model=='ffnn')&(R.feat=='raw')].sort_values('seed').test_dev.values
+    b=R[(R.part==part)&(R.model=='cann')&(R.feat=='raw')].sort_values('seed').test_dev.values
+    summ[part]['cannraw_vs_ffnnraw']=dict(mean_diff=float((b-a).mean()),n_cann_better=int((b<a).sum()),p=float(stats.ttest_rel(b,a).pvalue))
+json.dump(summ,open('summary.json','w'),indent=1,default=float)
+for part in ['freq','sev']:
+    print('=== ',part)
+    for k,v in summ[part].items():
+        if k in('paired','cannraw_vs_ffnnraw'): print(k,v); continue
+        print('%-12s dev %.5f sd %.5f  AE %.4f %s %s'%(k,v['test_dev'],v['sd'],v['test_ae'],
+              ('aesd %.4f [%.3f,%.3f]'%(v['ae_sd'],v['ae_min'],v['ae_max'])) if 'ae_sd' in v else '',
+              ('bestep %.1f [%d,%d] maxrun %d'%(v['best_ep_mean'],v['best_ep_min'],v['best_ep_max'],v['ep_run_max'])) if 'best_ep_mean' in v else ''))
