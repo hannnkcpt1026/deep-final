@@ -11,7 +11,6 @@ data/
 !README.md
 # 模型權重與輸出
 *.pt
-*.png
 !learning_curve_raw_seed1.png
 !oneway_observed_vs_glm.png
 
