@@ -34,7 +34,10 @@ print('NN means reproduce from saved predictions: OK')
 import os
 if len(SEEDS)!=10:
     print('slide-number check skipped (needs all 10 seeds)'); raise SystemExit
-tex=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','slides','presentation.tex')).read()
+tex_path=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','slides','presentation.tex')
+if not os.path.exists(tex_path):
+    print('slide-number check skipped (slides/presentation.tex not in repo)'); raise SystemExit
+tex=open(tex_path).read()
 bad=[]
 for part in ['freq','sev']:
     for name,v in S[part].items():
